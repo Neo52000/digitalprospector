@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from prospector import connect, search, save, exclude, export
 from qualification import score
+from workspace import attach
 
 def main():
     root = tk.Tk()
@@ -15,12 +16,16 @@ def main():
     db = connect(folder / "prospects.sqlite3")
     pool = ThreadPoolExecutor(max_workers=1)
     query, activity, city = (tk.StringVar() for _ in range(3))
-    bar = ttk.Frame(root, padding=10)
+    notebook = ttk.Notebook(root)
+    notebook.pack(fill="both",expand=True)
+    prospects = ttk.Frame(notebook)
+    notebook.add(prospects,text="Prospects")
+    bar = ttk.Frame(prospects, padding=10)
     bar.pack(fill="x")
     for label, var in (("Recherche",query),("Code NAF cible",activity),("Ville cible",city)):
         ttk.Label(bar,text=label).pack(side="left")
         ttk.Entry(bar,textvariable=var,width=20).pack(side="left",padx=4)
-    table = ttk.Treeview(root,columns=("siren","name","city","activity","score"),show="headings")
+    table = ttk.Treeview(prospects,columns=("siren","name","city","activity","score"),show="headings")
     for key,label in zip(table["columns"],("SIREN","Entreprise","Ville","NAF","Score /100")):
         table.heading(key,text=label)
         table.column(key,width=100 if key!="name" else 350)
@@ -50,7 +55,7 @@ def main():
         poll(pool.submit(search,query.get()))
     button=ttk.Button(bar,text="Rechercher",command=start)
     button.pack(side="left")
-    actions=ttk.Frame(root,padding=10)
+    actions=ttk.Frame(prospects,padding=10)
     actions.pack(fill="x")
     def remove():
         ids=table.selection()
@@ -72,6 +77,7 @@ def main():
         pool.shutdown(wait=False,cancel_futures=True)
         db.close()
         root.destroy()
+    attach(notebook,db,table.selection)
     root.protocol("WM_DELETE_WINDOW",close)
     refresh()
     root.mainloop()
