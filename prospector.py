@@ -20,10 +20,17 @@ def connect(path):
     """)
     return db
 
-def search(query, page=1):
-    if not query.strip() or not 1 <= page <= 100:
+def search_params(query, page=1, department="", activity=""):
+    if not (query.strip() or department.strip() or activity.strip()) or not 1 <= page <= 100:
         raise ValueError("Recherche ou page invalide")
-    params = urllib.parse.urlencode({"q": query, "page": page, "per_page": 20})
+    params = {"page": page, "per_page": 20, "etat_administratif": "A"}
+    for key, value in (("q",query),("departement",department),("activite_principale",activity)):
+        if value.strip():
+            params[key] = value.strip()
+    return params
+
+def search(query, page=1, department="", activity=""):
+    params = urllib.parse.urlencode(search_params(query,page,department,activity))
     url = "https://recherche-entreprises.api.gouv.fr/search?" + params
     request = urllib.request.Request(url, headers={"User-Agent": "DigitalProspector/0.1"})
     with urllib.request.urlopen(request, timeout=20) as response:
@@ -37,7 +44,7 @@ def save(db, rows):
             name = row.get("nom_complet") or row.get("name")
             if len(siren) != 9 or not siren.isascii() or not siren.isdigit() or not name:
                 continue
-            if row.get("statut_diffusion") == "P":
+            if row.get("statut_diffusion") in ("P", "N") or row.get("etat_administratif") == "C":
                 continue
             city = (row.get("siege") or {}).get("libelle_commune") or row.get("city")
             cur = db.execute("""INSERT OR IGNORE INTO leads(siren,name,city,activity,source)
