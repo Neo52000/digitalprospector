@@ -1,0 +1,80 @@
+"""Interface locale Windows, sans serveur ni dépendance externe."""
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from prospector import connect, search, save, exclude, export
+from qualification import score
+
+def main():
+    root = tk.Tk()
+    root.title("DIGITALPROSPECTOR — Prospection B2B")
+    root.geometry("1000x600")
+    folder = Path.home() / "DigitalProspector"
+    folder.mkdir(exist_ok=True)
+    db = connect(folder / "prospects.sqlite3")
+    pool = ThreadPoolExecutor(max_workers=1)
+    query, activity, city = (tk.StringVar() for _ in range(3))
+    bar = ttk.Frame(root, padding=10)
+    bar.pack(fill="x")
+    for label, var in (("Recherche",query),("Code NAF cible",activity),("Ville cible",city)):
+        ttk.Label(bar,text=label).pack(side="left")
+        ttk.Entry(bar,textvariable=var,width=20).pack(side="left",padx=4)
+    table = ttk.Treeview(root,columns=("siren","name","city","activity","score"),show="headings")
+    for key,label in zip(table["columns"],("SIREN","Entreprise","Ville","NAF","Score /100")):
+        table.heading(key,text=label)
+        table.column(key,width=100 if key!="name" else 350)
+    table.pack(fill="both",expand=True,padx=10,pady=10)
+    def refresh():
+        table.delete(*table.get_children())
+        rows = [dict(r) for r in db.execute("SELECT * FROM leads")]
+        rows.sort(key=lambda r:score(r,activity.get(),city.get())[0],reverse=True)
+        for r in rows:
+            table.insert("", "end",iid=r["siren"],values=(r["siren"],r["name"],r["city"],r["activity"],score(r,activity.get(),city.get())[0]))
+    def poll(future):
+        if not future.done():
+            root.after(100,lambda:poll(future))
+            return
+        try:
+            n=save(db,future.result())
+            refresh()
+            messagebox.showinfo("Recherche",f"{n} entreprises ajoutées")
+        except Exception as exc:
+            messagebox.showerror("Recherche",str(exc))
+        finally:
+            button.configure(state="normal")
+    def start():
+        if not query.get().strip():
+            return
+        button.configure(state="disabled")
+        poll(pool.submit(search,query.get()))
+    button=ttk.Button(bar,text="Rechercher",command=start)
+    button.pack(side="left")
+    actions=ttk.Frame(root,padding=10)
+    actions.pack(fill="x")
+    def remove():
+        ids=table.selection()
+        if ids and messagebox.askyesno("Opposition","Exclure définitivement ces entreprises des futurs imports ?"):
+            for siren in ids:
+                exclude(db,siren)
+            refresh()
+    def save_csv():
+        path=filedialog.asksaveasfilename(defaultextension=".csv",filetypes=[("CSV","*.csv")])
+        if path:
+            try:
+                export(db,path)
+            except OSError as exc:
+                messagebox.showerror("Export",str(exc))
+    ttk.Button(actions,text="Recalculer les scores",command=refresh).pack(side="left")
+    ttk.Button(actions,text="Exclure",command=remove).pack(side="left")
+    ttk.Button(actions,text="Exporter CSV",command=save_csv).pack(side="left")
+    def close():
+        pool.shutdown(wait=False,cancel_futures=True)
+        db.close()
+        root.destroy()
+    root.protocol("WM_DELETE_WINDOW",close)
+    refresh()
+    root.mainloop()
+
+if __name__=="__main__":
+    main()
