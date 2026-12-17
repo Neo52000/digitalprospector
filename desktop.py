@@ -6,6 +6,8 @@ from pathlib import Path
 from prospector import connect, search, save, exclude, export
 from qualification import score
 from workspace import attach
+from profiles import initialize as initialize_profiles, enrich, record_website
+from tkinter import simpledialog
 
 def main():
     root = tk.Tk()
@@ -14,6 +16,7 @@ def main():
     folder = Path.home() / "DigitalProspector"
     folder.mkdir(exist_ok=True)
     db = connect(folder / "prospects.sqlite3")
+    initialize_profiles(db)
     pool = ThreadPoolExecutor(max_workers=1)
     query, activity, city = (tk.StringVar() for _ in range(3))
     notebook = ttk.Notebook(root)
@@ -49,7 +52,9 @@ def main():
             root.after(100,lambda:poll(future))
             return
         try:
-            n=save(db,future.result())
+            rows=future.result()
+            n=save(db,rows)
+            enrich(db,rows)
             refresh()
             messagebox.showinfo("Recherche",f"{n} entreprises ajoutées")
         except Exception as exc:
@@ -84,6 +89,25 @@ def main():
     ttk.Button(actions,text="Recalculer les scores",command=refresh).pack(side="left")
     ttk.Button(actions,text="Exclure",command=remove).pack(side="left")
     ttk.Button(actions,text="Exporter CSV",command=save_csv).pack(side="left")
+    def profile():
+        ids=table.selection()
+        if len(ids)!=1:
+            messagebox.showinfo("Fiche","Sélectionnez une entreprise")
+            return
+        siren=ids[0]
+        row=db.execute("SELECT * FROM profiles WHERE siren=?",(siren,)).fetchone()
+        info="\n".join(f"{k}: {row[k] or 'Non renseigné'}" for k in row.keys()) if row else "Aucun enrichissement"
+        if messagebox.askyesno("Fiche entreprise",info+"\n\nRenseigner un site vérifié manuellement ?"):
+            url=simpledialog.askstring("Site","URL officielle vérifiée")
+            if not url:
+                return
+            source=simpledialog.askstring("Provenance","Source de la vérification")
+            if source:
+                try:
+                    record_website(db,siren,url,source)
+                except ValueError as exc:
+                    messagebox.showerror("Fiche",str(exc))
+    ttk.Button(actions,text="Fiche enrichie",command=profile).pack(side="left")
     def close():
         pool.shutdown(wait=False,cancel_futures=True)
         db.close()
