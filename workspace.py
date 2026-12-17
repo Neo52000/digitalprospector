@@ -82,3 +82,23 @@ def attach(notebook, db, selected):
             messagebox.showerror("Brouillon",str(exc))
     ttk.Button(mail,text="Générer (sans envoi)",command=generate).pack()
     output.pack(fill="both",expand=True)
+
+    from watchtower import health, backup
+    dashboard=ttk.Frame(notebook,padding=12)
+    notebook.insert(0,dashboard,text="Tableau de bord")
+    summary=tk.StringVar()
+    ttk.Label(dashboard,textvariable=summary,justify="left").pack(anchor="w")
+    def update_dashboard():
+        h=health(db)
+        summary.set("\n".join(f"{k}: {v}" for k,v in h.items()))
+    def backup_dialog():
+        path=filedialog.asksaveasfilename(defaultextension=".sqlite3",filetypes=[("SQLite","*.sqlite3")])
+        if path:
+            try:
+                backup(db,path)
+                messagebox.showinfo("Sauvegarde","Sauvegarde vérifiée")
+            except Exception as exc:
+                messagebox.showerror("Sauvegarde",str(exc))
+    ttk.Button(dashboard,text="Actualiser les indicateurs",command=update_dashboard).pack(anchor="w")
+    ttk.Button(dashboard,text="Sauvegarder la base",command=backup_dialog).pack(anchor="w")
+    update_dashboard()
